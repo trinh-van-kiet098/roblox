@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orion Offsets Viewer</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#2f81f7; --accent2:#3fb950;
+    --hex:#d29922; --dup:#f85149; --chip:#21262d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       background:var(--bg);color:var(--text);font-size:14px}
+  header{padding:16px 24px;border-bottom:1px solid var(--border);background:var(--panel);
+          display:flex;align-items:center;gap:16px;flex-wrap:wrap;position:sticky;top:0;z-index:10}
+  h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.3px}
+  h1 .o{color:var(--accent)}
+  .sub{color:var(--muted);font-size:12px}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+  .stat{background:var(--chip);border:1px solid var(--border);border-radius:8px;padding:6px 12px;line-height:1.3}
+  .stat b{display:block;font-size:15px}
+  .stat span{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  .toolbar{padding:12px 24px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+           border-bottom:1px solid var(--border);background:var(--panel)}
+  input,select,button{font-family:inherit;font-size:13px}
+  #search{flex:1;min-width:220px;background:var(--bg);border:1px solid var(--border);color:var(--text);
+          padding:9px 12px;border-radius:8px;outline:none}
+  #search:focus{border-color:var(--accent)}
+  select,button{background:var(--panel2);border:1px solid var(--border);color:var(--text);
+                padding:8px 12px;border-radius:8px;cursor:pointer}
+  button:hover,select:hover{border-color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .rebase{display:flex;align-items:center;gap:6px}
+  .rebase input{width:150px;background:var(--bg);border:1px solid var(--border);color:var(--hex);
+                padding:8px 10px;border-radius:8px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  #drop{margin:48px auto;max-width:620px;border:2px dashed var(--border);border-radius:16px;
+        padding:56px 32px;text-align:center;color:var(--muted);transition:.15s}
+  #drop.hot{border-color:var(--accent);background:var(--panel)}
+  #drop h2{color:var(--text);margin:0 0 8px}
+  #wrap{padding:0 24px 48px}
+  table{width:100%;border-collapse:collapse;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+  thead th{position:sticky;top:0;background:var(--panel);text-align:left;padding:8px 12px;
+           border-bottom:1px solid var(--border);color:var(--muted);font-weight:600;
+           text-transform:uppercase;font-size:11px;letter-spacing:.5px}
+  tbody tr{border-bottom:1px solid #21262d}
+  tbody tr:hover{background:var(--panel)}
+  td{padding:7px 12px;vertical-align:top}
+  .ns{color:var(--accent);white-space:nowrap}
+  .nm{color:var(--text)}
+  .hex{color:var(--hex);cursor:pointer}
+  .hex:hover{text-decoration:underline}
+  .abs{color:var(--accent2)}
+  .kind{color:var(--muted);font-size:11px}
+  .dup td{opacity:.5}
+  .dup .nm::after{content:" (trùng, đã loại)";color:var(--dup);font-size:11px}
+  .more{padding:20px;text-align:center;color:var(--muted)}
+  .count{color:var(--muted);font-size:12px;margin-left:4px}
+  .hidden{display:none}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--accent2);
+         color:#fff;padding:10px 18px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none}
+  .toast.show{opacity:1}
+  code{background:var(--chip);padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="o">◆</span> Orion <span style="font-weight:400">Offsets Viewer</span></h1>
+    <div class="sub">Xem tường minh output <code>Offsets.hpp</code> mà dumper tạo ra</div>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="toolbar hidden" id="toolbar">
+  <input id="search" placeholder="Tìm theo tên hoặc namespace… (vd: Humanoid, WalkSpeed, luaV)">
+  <select id="nsFilter"><option value="">Tất cả namespace</option></select>
+  <select id="kindFilter">
+    <option value="">Mọi loại</option>
+    <option value="abs">Hàm/địa chỉ (REBASE)</option>
+    <option value="rel">Offset thuộc tính (tương đối)</option>
+    <option value="dup">Trùng đã loại</option>
+  </select>
+  <div class="rebase" title="Nhập base của RobloxPlayerBeta.exe lúc runtime để tính địa chỉ tuyệt đối">
+    <span class="sub">Base:</span>
+    <input id="base" placeholder="0x7FF6...0000" spellcheck="false">
+  </div>
+  <button id="btnCsv">Xuất CSV</button>
+  <button id="btnJson">Xuất JSON</button>
+  <button class="primary" id="btnLoad">Mở file khác</button>
+</div>
+
+<div id="drop">
+  <h2>Thả file <code>Offsets.hpp</code> vào đây</h2>
+  <p>hoặc <button class="primary" id="btnPick">Chọn file</button> &nbsp;·&nbsp; <button id="btnSample">Xem dữ liệu mẫu</button></p>
+  <p class="sub">File xử lý hoàn toàn trong trình duyệt — không gửi đi đâu cả.</p>
+</div>
+
+<div id="wrap" class="hidden">
+  <div style="padding:10px 0;color:var(--muted)" id="resultInfo"></div>
+  <table>
+    <thead><tr><th style="width:26%">Namespace</th><th style="width:30%">Tên</th>
+      <th style="width:18%">Offset</th><th style="width:20%">Địa chỉ tuyệt đối</th><th style="width:6%">Loại</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="more hidden" id="more">Cuộn để tải thêm…</div>
+</div>
+
+<input type="file" id="file" accept=".hpp,.h,.txt" class="hidden">
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+let ALL = [], FILTERED = [], shown = 0, PAGE = 400, meta = {};
+
+// ---------- Parser cho Offsets.hpp ----------
+function parse(text){
+  const lines = text.split(/\r?\n/);
+  const out = [];
+  const stack = [];           // ngăn xếp namespace hiện tại
+  let m;
+
+  // Header: version / offsets found / date
+  meta = { version:"—", count:0, date:"—" };
+  if (m = text.match(/version-[a-f0-9]+/i)) meta.version = m[0];
+  if (m = text.match(/Offsets found\s+(\d+)/i)) meta.count = +m[1];
+  if (m = text.match(/Date\s+([\d\-]+ [\d:]+)/)) meta.date = m[1];
+
+  const nsOpen = /^\s*namespace\s+([A-Za-z0-9_]+)\s*\{/;
+  // tên có thể là identifier HỢP LỆ (sau khi đã sửa) — vẫn hỗ trợ cả tên số cũ
+  const decl = /^\s*(?:(\/\/ \[dup removed\]\s*))?(inline\s+constexpr\s+|inline\s+const\s+|const\s+|inline\s+)?uintptr_t\s+([A-Za-z0-9_]+)\s*=\s*(REBASE\(\s*)?(0x[0-9A-Fa-f]+)/;
+
+  for (const line of lines){
+    let mm = line.match(nsOpen);
+    if (mm){ stack.push(mm[1]); continue; }
+    if (line.trim() === '}' && stack.length){ stack.pop(); continue; }
+
+    mm = line.match(decl);
+    if (mm){
+      const isDup = !!mm[1];
+      const isRebase = !!mm[4];
+      out.push({
+        ns: stack.join('::') || '(global)',
+        name: mm[3],
+        hex: mm[5].toLowerCase(),
+        kind: isDup ? 'dup' : (isRebase ? 'abs' : 'rel'),
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- Render (có phân trang khi cuộn) ----------
+function applyFilter(){
+  const q = $('#search').value.trim().toLowerCase();
+  const ns = $('#nsFilter').value;
+  const k  = $('#kindFilter').value;
+  FILTERED = ALL.filter(r=>{
+    if (ns && r.ns !== ns) return false;
+    if (k && r.kind !== k) return false;
+    if (q && !((r.name+' '+r.ns).toLowerCase().includes(q))) return false;
+    return true;
+  });
+  shown = 0;
+  $('#rows').innerHTML = '';
+  renderMore();
+  $('#resultInfo').textContent =
+    `Hiển thị ${FILTERED.length.toLocaleString()} / ${ALL.length.toLocaleString()} mục`;
+}
+
+function baseVal(){
+  const v = $('#base').value.trim();
+  if (!v) return null;
+  try { return BigInt(v.startsWith('0x')?v:('0x'+v)); } catch(e){ return null; }
+}
+
+function renderMore(){
+  const base = baseVal();
+  const frag = document.createDocumentFragment();
+  const end = Math.min(shown+PAGE, FILTERED.length);
+  for (let i=shown;i<end;i++){
+    const r = FILTERED[i];
+    const tr = document.createElement('tr');
+    if (r.kind==='dup') tr.className='dup';
+    let abs = '—';
+    if (r.kind!=='rel' && base!=null){
+      abs = '0x'+(base + BigInt(r.hex)).toString(16).toUpperCase();
+    }
+    tr.innerHTML =
+      `<td class="ns">${r.ns}</td>`+
+      `<td class="nm">${r.name}</td>`+
+      `<td class="hex" title="Bấm để copy">${r.hex}</td>`+
+      `<td class="abs">${abs}</td>`+
+      `<td class="kind">${r.kind==='abs'?'addr':(r.kind==='rel'?'offset':'dup')}</td>`;
+    frag.appendChild(tr);
+  }
+  $('#rows').appendChild(frag);
+  shown = end;
+  $('#more').classList.toggle('hidden', shown>=FILTERED.length);
+  $('#more').textContent = `Đã hiện ${shown.toLocaleString()} — cuộn để tải thêm…`;
+}
+
+// ---------- Load ----------
+function load(text){
+  ALL = parse(text);
+  if (!meta.count) meta.count = ALL.filter(r=>r.kind!=='dup').length;
+  $('#stats').innerHTML =
+    `<div class="stat"><b>${meta.version}</b><span>Phiên bản</span></div>`+
+    `<div class="stat"><b>${ALL.length.toLocaleString()}</b><span>Mục đọc được</span></div>`+
+    `<div class="stat"><b>${meta.count.toLocaleString()}</b><span>Offsets found</span></div>`+
+    `<div class="stat"><b>${meta.date}</b><span>Ngày dump</span></div>`;
+  const nsSet = [...new Set(ALL.map(r=>r.ns))].sort();
+  $('#nsFilter').innerHTML = '<option value="">Tất cả namespace</option>'+
+    nsSet.map(n=>`<option>${n}</option>`).join('');
+  $('#drop').classList.add('hidden');
+  $('#toolbar').classList.remove('hidden');
+  $('#wrap').classList.remove('hidden');
+  applyFilter();
+  toast(`Đã nạp ${ALL.length.toLocaleString()} mục`);
+}
+
+function toast(msg){
+  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1600);
+}
+
+function download(name, content, type){
+  const b=new Blob([content],{type}); const u=URL.createObjectURL(b);
+  const a=document.createElement('a'); a.href=u; a.download=name; a.click(); URL.revokeObjectURL(u);
+}
+
+// ---------- Events ----------
+$('#search').addEventListener('input', applyFilter);
+$('#nsFilter').addEventListener('change', applyFilter);
+$('#kindFilter').addEventListener('change', applyFilter);
+$('#base').addEventListener('input', ()=>{ shown=0; $('#rows').innerHTML=''; renderMore(); });
+
+$('#rows').addEventListener('click', e=>{
+  if (e.target.classList.contains('hex')){
+    navigator.clipboard?.writeText(e.target.textContent); toast('Đã copy '+e.target.textContent);
+  }
+});
+
+window.addEventListener('scroll', ()=>{
+  if (FILTERED.length>shown &&
+      window.innerHeight+window.scrollY >= document.body.offsetHeight-400) renderMore();
+});
+
+$('#btnPick').onclick = $('#btnLoad').onclick = ()=>$('#file').click();
+$('#file').onchange = e=>{ const f=e.target.files[0]; if(f) f.text().then(load); };
+
+const drop=$('#drop');
+['dragover','dragenter'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('hot');}));
+['dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hot');}));
+document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0]; if(f) f.text().then(load);});
+
+$('#btnCsv').onclick = ()=>download('offsets.csv',
+  'namespace,name,offset,kind\n'+FILTERED.map(r=>`${r.ns},${r.name},${r.hex},${r.kind}`).join('\n'),'text/csv');
+$('#btnJson').onclick = ()=>download('offsets.json', JSON.stringify(FILTERED,null,2),'application/json');
+
+$('#btnSample').onclick = ()=>load(`#pragma once
+/*
+  Orion Dumper
+   the best dumperbx LIVE-WindowsPlayer-version-acc4b74f79e743b9
+   Offsets found 47061
+   Date 2026-05-01 09:13:11
+*/
+namespace Offsets{
+  const uintptr_t Print = REBASE(0x1dea8d0);
+  const uintptr_t OpcodeLookupTable = REBASE(0x63fb7f0);
+  namespace Functions{
+    inline const uintptr_t Func_0 = REBASE(0x5b26f9d);
+    inline const uintptr_t Func_1 = REBASE(0x5b2729d);
+  }
+  namespace Humanoid{
+    inline constexpr uintptr_t WalkSpeed = 0x1b4;
+    inline constexpr uintptr_t Health = 0x19c;
+    inline constexpr uintptr_t MaxHealth = 0x1bc;
+    inline constexpr uintptr_t JumpPower = 0x1c8;
+  }
+  namespace BasePart{
+    inline constexpr uintptr_t Transparency = 0xf0;
+    inline constexpr uintptr_t Position = 0xdc;
+  }
+  namespace Luau{
+    inline constexpr uintptr_t Top = 0x8;
+    inline constexpr uintptr_t Base = 0x10;
+  }
+  namespace Player{
+    inline constexpr uintptr_t Team = 0x140;
+    // [dup removed] inline constexpr uintptr_t Team = 0x2a0;
+  }
+}`);
+
+// Tự nạp Offsets.hpp cạnh file này nếu mở qua http(s)
+if (location.protocol.startsWith('http')){
+  fetch('../Dumps/Offsets.hpp').then(r=>r.ok?r.text():Promise.reject()).then(load).catch(()=>{});
+}
+</script>
+</body>
+</html>
