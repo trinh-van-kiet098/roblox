@@ -10,6 +10,7 @@ option(BUILD_KERNEL_DRIVER "Build kernel driver module" OFF)
 # Add subdirectories
 add_subdirectory(Injection)
 add_subdirectory(Dumping)
+add_subdirectory(Gui)
 
 if(BUILD_KERNEL_DRIVER)
     add_subdirectory(Kernel)
